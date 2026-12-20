@@ -223,6 +223,14 @@ export const MEAL_LAYOUTS: Record<PlanPrefs['mealsPerDay'], { label: string; slo
     { label: 'Afternoon snack', slot: 'snack', kind: S, share: 0.1 },
     { label: 'Dinner', slot: 'dinner', kind: M, share: 0.275 },
   ],
+  6: [
+    { label: 'Breakfast', slot: 'breakfast', kind: B, share: 0.2 },
+    { label: 'Morning snack', slot: 'snack', kind: S, share: 0.1 },
+    { label: 'Lunch', slot: 'lunch', kind: M, share: 0.25 },
+    { label: 'Afternoon snack', slot: 'snack', kind: S, share: 0.1 },
+    { label: 'Dinner', slot: 'dinner', kind: M, share: 0.25 },
+    { label: 'Evening snack', slot: 'snack', kind: S, share: 0.1 },
+  ],
 }
 
 const ROLES_BY_KIND: Record<Kind, { solved: Role[]; fixed: Role }> = {
@@ -284,8 +292,9 @@ function fillMeal(picks: PoolItem[], target: number[], more: (role: Role) => Poo
     const grams = solvePortions(list, target).map((g, i) => Math.min(list[i].max, Math.round(g / list[i].step) * list[i].step))
     result = list.map((it, i): [PoolItem, number] => [it, grams[i]]).filter(([, g]) => g > 0)
     const tooSmall = list.findIndex((it, i) => grams[i] < Math.max(it.step, MIN_GRAMS[it.role]))
-    if (tooSmall >= 0 && list.length > 1) {
+    if (tooSmall >= 0) {
       list.splice(tooSmall, 1)
+      if (!list.length) break
       continue
     }
     const got = [0, 0, 0, 0]
@@ -363,16 +372,25 @@ export function buildPlan(prefs: PlanPrefs, targets: Macros, days = 7): PlanDay[
     usedToday = new Set()
     const left = [...goal]
     let shareLeft = 1
-    const meals = layout.map((m) => {
+    // Snacks and breakfast are sized first; lunch and dinner come last so they can absorb what's left.
+    const order = layout.map((_, i) => i).sort((a, b) => Number(layout[a].kind === M) - Number(layout[b].kind === M))
+    const meals: PlanMeal[] = []
+    order.forEach((idx) => {
+      const m = layout[idx]
       const target = left.map((v) => Math.max(0, (v * m.share) / shareLeft))
       const { solved, fixed } = ROLES_BY_KIND[m.kind]
       const items: PlanItem[] = []
 
       const extra = take(fixed, m.kind)
       if (extra) {
-        const grams = extra.role === 'veg' ? Math.min(extra.max, 150) : Math.min(extra.max, Math.max(80, Math.round(extra.food.grams / 10) * 10))
-        items.push(toItem(extra, grams))
-        kcalVec(extra.food).forEach((v, i) => (target[i] = Math.max(0, target[i] - v * grams)))
+        const usual = extra.role === 'veg' ? 150 : Math.max(80, Math.round(extra.food.grams / 10) * 10)
+        // Fruit and veg take at most half of a meal's calories, so small snacks don't overshoot.
+        const fits = extra.food.kcal > 0 ? Math.floor((0.5 * target[3]) / (extra.food.kcal / 100) / 10) * 10 : usual
+        const grams = Math.min(extra.max, usual, fits)
+        if (grams >= 50) {
+          items.push(toItem(extra, grams))
+          kcalVec(extra.food).forEach((v, i) => (target[i] = Math.max(0, target[i] - v * grams)))
+        }
       }
 
       const picks = solved.map((r) => take(r, m.kind)).filter((p): p is PoolItem => p !== null)
@@ -384,7 +402,7 @@ export function buildPlan(prefs: PlanPrefs, targets: Macros, days = 7): PlanDay[
       const totals = sumMacros(items)
       ;[totals.protein * 4, totals.carbs * 4, totals.fat * 9, totals.kcal].forEach((v, i) => (left[i] -= v))
       shareLeft -= m.share
-      return { label: m.label, slot: m.slot, items, ...roundMacros(totals) }
+      meals[idx] = { label: m.label, slot: m.slot, items, ...roundMacros(totals) }
     })
     return { meals, ...roundMacros(sumMacros(meals)) }
   })

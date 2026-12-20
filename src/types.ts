@@ -70,7 +70,7 @@ export interface PlanPrefs {
   avoid: string // free text, comma separated
   picks: Record<PlanRole, string[]> // chosen built-in foods; empty means "any"
   custom: CustomIngredient[]
-  mealsPerDay: 3 | 4 | 5
+  mealsPerDay: 3 | 4 | 5 | 6
   seed: number // changes when the plan is shuffled
 }
 

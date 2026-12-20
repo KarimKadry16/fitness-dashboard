@@ -105,14 +105,15 @@ export function PlanWizard({ data, update, onClose }: { data: AppData; update: (
           onRemove={(c) => setP({ ...p, custom: p.custom.filter((x) => x !== c) })} />
       )}
       {step === 'meals' && (
-        <Question title="How many times a day do you want to eat?">
+        <Question title="How many meals should your plan include?" hint="Snacks count as meals. Your daily calories are split across them.">
           <Options
             value={p.mealsPerDay}
             onPick={(mealsPerDay) => choose({ mealsPerDay })}
             items={[
-              { value: 3, label: '3 meals', hint: 'Breakfast, lunch and dinner' },
-              { value: 4, label: '3 meals + 1 snack', hint: 'An afternoon snack' },
-              { value: 5, label: '3 meals + 2 snacks', hint: 'Smaller meals, more often' },
+              { value: 3, label: '3 meals a day', hint: 'Breakfast, lunch and dinner' },
+              { value: 4, label: '4 meals a day', hint: 'Breakfast, lunch, afternoon snack and dinner' },
+              { value: 5, label: '5 meals a day', hint: 'Adds a morning snack' },
+              { value: 6, label: '6 meals a day', hint: 'Adds an evening snack too; smaller meals, more often' },
             ]}
           />
         </Question>

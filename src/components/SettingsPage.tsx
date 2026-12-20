@@ -1,0 +1,140 @@
+import { useRef } from 'react'
+import type { AppData, GoalType, Settings } from '../types'
+import { estimateMaintenance, fromDisplayWeight, suggestTargets, toDisplayWeight, toISODate } from '../utils'
+import { defaultData, isAppData } from '../store'
+
+type Update = (fn: (d: AppData) => AppData) => void
+
+const GOALS: { id: GoalType; label: string; hint: string }[] = [
+  { id: 'lose', label: 'Lose fat', hint: '≈ −500 kcal/day' },
+  { id: 'maintain', label: 'Maintain', hint: 'Eat at maintenance' },
+  { id: 'gain', label: 'Build muscle', hint: '≈ +300 kcal/day' },
+  { id: 'custom', label: 'Custom', hint: 'Set your own numbers' },
+]
+
+const ACTIVITY_LEVELS = [
+  { v: 1.2, label: 'Mostly sitting' },
+  { v: 1.375, label: 'Light (1–3 workouts/wk)' },
+  { v: 1.55, label: 'Moderate (3–5/wk)' },
+  { v: 1.725, label: 'Very active (6–7/wk)' },
+  { v: 1.9, label: 'Athlete / physical job' },
+]
+
+export function SettingsPage({ data, update, replace }: { data: AppData; update: Update; replace: (d: AppData) => void }) {
+  const s = data.settings
+  const p = s.profile
+  const fileRef = useRef<HTMLInputElement>(null)
+  const set = (patch: Partial<Settings>) => update((d) => ({ ...d, settings: { ...d.settings, ...patch } }))
+  const setProfile = (patch: Partial<Settings['profile']>) => set({ profile: { ...p, ...patch } })
+
+  const maintenance = estimateMaintenance(p)
+  const suggestion = s.goal !== 'custom' ? suggestTargets(p, s.goal) : null
+  const macroKcal = s.proteinTarget * 4 + s.carbsTarget * 4 + s.fatTarget * 9
+
+  const applySuggestion = () =>
+    suggestion && set({ calorieTarget: suggestion.kcal, proteinTarget: suggestion.protein, carbsTarget: suggestion.carbs, fatTarget: suggestion.fat })
+
+  const exportData = () => {
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `fuel-move-backup-${toISODate()}.json`
+    a.click()
+    URL.revokeObjectURL(a.href)
+  }
+
+  const importData = async (file: File) => {
+    try {
+      const parsed = JSON.parse(await file.text())
+      if (!isAppData(parsed)) throw new Error('bad file')
+      if (confirm('Replace all current data with this backup?')) replace(parsed)
+    } catch {
+      alert('That file is not a Fuel & Move backup.')
+    }
+  }
+
+  return (
+    <div className="stack">
+      <section className="card">
+        <h2>Your goal</h2>
+        <div className="goal-grid">
+          {GOALS.map((g) => (
+            <button key={g.id} className={'goal' + (s.goal === g.id ? ' on' : '')} onClick={() => set({ goal: g.id })}>
+              <strong>{g.label}</strong>
+              <span className="muted small">{g.hint}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className="card">
+        <h2>Target calculator</h2>
+        <p className="muted small">Estimates maintenance with the Mifflin–St Jeor formula. It's a starting point: adjust after 2–3 weeks based on your weight trend.</p>
+        <div className="grid-form">
+          <label className="field">
+            <span>Sex</span>
+            <select value={p.sex} onChange={(e) => setProfile({ sex: e.target.value as 'female' | 'male' })}>
+              <option value="female">Female</option>
+              <option value="male">Male</option>
+            </select>
+          </label>
+          <label className="field"><span>Age</span><input type="number" value={p.age} onChange={(e) => setProfile({ age: +e.target.value || 0 })} /></label>
+          <label className="field"><span>Height (cm)</span><input type="number" value={p.heightCm} onChange={(e) => setProfile({ heightCm: +e.target.value || 0 })} /></label>
+          <label className="field">
+            <span>Weight ({s.weightUnit})</span>
+            <input type="number" step="0.1" value={toDisplayWeight(p.weightKg, s.weightUnit)} onChange={(e) => setProfile({ weightKg: fromDisplayWeight(+e.target.value || 0, s.weightUnit) })} />
+          </label>
+          <label className="field span2">
+            <span>Activity level</span>
+            <select value={p.activityFactor} onChange={(e) => setProfile({ activityFactor: +e.target.value })}>
+              {ACTIVITY_LEVELS.map((l) => <option key={l.v} value={l.v}>{l.label}</option>)}
+            </select>
+          </label>
+        </div>
+        <div className="suggest">
+          <div>Estimated maintenance: <strong>{maintenance.toLocaleString()} kcal</strong></div>
+          {suggestion && (
+            <>
+              <div className="muted small">Suggested for this goal: {suggestion.kcal} kcal · P {suggestion.protein} g · C {suggestion.carbs} g · F {suggestion.fat} g</div>
+              <button className="btn primary small" onClick={applySuggestion}>Use these targets</button>
+            </>
+          )}
+        </div>
+      </section>
+
+      <section className="card">
+        <h2>Daily targets</h2>
+        <div className="grid-form">
+          <label className="field"><span>Calories</span><input type="number" value={s.calorieTarget} onChange={(e) => set({ calorieTarget: +e.target.value || 0, goal: s.goal })} /></label>
+          <label className="field"><span>Protein (g)</span><input type="number" value={s.proteinTarget} onChange={(e) => set({ proteinTarget: +e.target.value || 0 })} /></label>
+          <label className="field"><span>Carbs (g)</span><input type="number" value={s.carbsTarget} onChange={(e) => set({ carbsTarget: +e.target.value || 0 })} /></label>
+          <label className="field"><span>Fat (g)</span><input type="number" value={s.fatTarget} onChange={(e) => set({ fatTarget: +e.target.value || 0 })} /></label>
+          <label className="field"><span>Active minutes / week</span><input type="number" value={s.weeklyActiveMinutes} onChange={(e) => set({ weeklyActiveMinutes: +e.target.value || 0 })} /></label>
+          <label className="field"><span>Weight unit</span>
+            <select value={s.weightUnit} onChange={(e) => set({ weightUnit: e.target.value as 'kg' | 'lb' })}>
+              <option value="kg">kg</option><option value="lb">lb</option>
+            </select>
+          </label>
+        </div>
+        {Math.abs(macroKcal - s.calorieTarget) > 100 && (
+          <p className="small warn">ⓘ Your macros add up to {macroKcal.toLocaleString()} kcal, which is {macroKcal > s.calorieTarget ? 'more' : 'less'} than your calorie target.</p>
+        )}
+        <label className="check">
+          <input type="checkbox" checked={s.addExerciseCalories} onChange={(e) => set({ addExerciseCalories: e.target.checked })} />
+          Add exercise calories to my daily budget
+        </label>
+      </section>
+
+      <section className="card">
+        <h2>Your data</h2>
+        <p className="muted small">Everything is stored in this browser only. Export a backup now and then, and import it to move to another device.</p>
+        <div className="row">
+          <button className="btn" onClick={exportData}>Export backup</button>
+          <button className="btn" onClick={() => fileRef.current?.click()}>Import backup</button>
+          <input ref={fileRef} type="file" accept="application/json" hidden onChange={(e) => e.target.files?.[0] && importData(e.target.files[0])} />
+          <button className="btn danger" onClick={() => confirm('Delete ALL data in this browser? This cannot be undone.') && replace(defaultData())}>Reset everything</button>
+        </div>
+      </section>
+    </div>
+  )
+}

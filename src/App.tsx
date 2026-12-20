@@ -52,7 +52,7 @@ export default function App() {
       </header>
 
       <main className="content">
-        {tab === 'dashboard' && <Dashboard data={data} onNavigate={go} />}
+        {tab === 'dashboard' && <Dashboard data={data} update={update} onNavigate={go} />}
         {tab === 'food' && <FoodPage data={data} update={update} />}
         {tab === 'activity' && <ActivityPage data={data} update={update} />}
         {tab === 'body' && <BodyPage data={data} update={update} />}

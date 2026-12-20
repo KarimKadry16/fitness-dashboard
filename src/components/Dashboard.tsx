@@ -1,9 +1,12 @@
+import { useState } from 'react'
 import type { AppData } from '../types'
 import { dailyTargets, formatDay, lastNDays, movingAverage, sumMacros, toDisplayWeight, toISODate } from '../utils'
 import { BarChart, Meter, TrendChart } from './Charts'
 import { TargetBreakdown } from './TargetBreakdown'
+import { CalorieWizard } from './CalorieWizard'
 
-export function Dashboard({ data, onNavigate }: { data: AppData; onNavigate: (tab: string) => void }) {
+export function Dashboard({ data, update, onNavigate }: { data: AppData; update: (fn: (d: AppData) => AppData) => void; onNavigate: (tab: string) => void }) {
+  const [wizard, setWizard] = useState(false)
   const s = data.settings
   const target = dailyTargets(data)
   const today = toISODate()
@@ -71,10 +74,11 @@ export function Dashboard({ data, onNavigate }: { data: AppData; onNavigate: (ta
       <section className="card">
         <div className="card-head">
           <h2>Your calorie target</h2>
-          <button className="link" onClick={() => onNavigate('settings')}>Change goal →</button>
+          <button className={s.autoTargets ? 'link' : 'btn primary small'} onClick={() => setWizard(true)}>{s.autoTargets ? 'Recalculate' : 'Calculate my calories'}</button>
         </div>
         <TargetBreakdown data={data} />
       </section>
+      {wizard && <CalorieWizard data={data} update={update} onClose={() => setWizard(false)} />}
 
       <section className="card">
         <h2>Today's macros</h2>
@@ -115,8 +119,8 @@ export function Dashboard({ data, onNavigate }: { data: AppData; onNavigate: (ta
 
       {!hasAnything && (
         <section className="card callout">
-          <strong>Start here:</strong> set your goal in <button className="link" onClick={() => onNavigate('settings')}>Settings</button>, add your own
-          foods in <button className="link" onClick={() => onNavigate('food')}>Food</button>, then log your first meal.
+          <strong>Start here:</strong> <button className="link" onClick={() => setWizard(true)}>calculate your calories</button>, then log your first meal
+          in <button className="link" onClick={() => onNavigate('food')}>Food</button>.
         </section>
       )}
     </div>

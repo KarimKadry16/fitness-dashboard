@@ -55,6 +55,7 @@ export interface Profile {
 export interface Settings {
   name: string
   goal: GoalType
+  pace: number // kg per week to lose or gain
   autoTargets: boolean // calculate targets from goal, profile and logs; the *Target fields below apply when off
   calorieTarget: number
   proteinTarget: number

@@ -9,6 +9,7 @@ export const defaultData = (): AppData => ({
   settings: {
     name: '',
     goal: 'maintain',
+    pace: 0.5,
     autoTargets: false,
     calorieTarget: 2200,
     proteinTarget: 130,

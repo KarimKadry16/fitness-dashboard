@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import type { AppData, Food, MealSlot } from '../types'
+import type { AppData, Food, Macros, MealEntry, MealSlot } from '../types'
+import { CATEGORY_LABEL, FOOD_CATEGORIES, FOOD_DB, type DbFood, type FoodCategory } from '../foodDatabase'
 import { addDays, dailyTargets, formatDay, round, sumMacros, toISODate, uid } from '../utils'
 
 const SLOTS: MealSlot[] = ['breakfast', 'lunch', 'dinner', 'snack']
@@ -9,65 +10,131 @@ const defaultSlot = (): MealSlot => {
 }
 
 type Update = (fn: (d: AppData) => AppData) => void
+type Pick = { kind: 'mine'; food: Food } | { kind: 'db'; food: DbFood }
+type Unit = 'serving' | 'g'
+type Filter = 'all' | 'mine' | FoodCategory
+
+const PAGE = 30
+const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+const keyOf = (p: Pick) => (p.kind === 'mine' ? `m:${p.food.id}` : `d:${p.food.name}`)
+const blankNew = { name: '', serving: '1 serving', kcal: '', protein: '', carbs: '', fat: '', save: true }
+
+/** What gets logged for an amount of a food: servings of it, or (database foods only) grams/ml. */
+function portion(p: Pick, amount: number, unit: Unit): Omit<MealEntry, 'id' | 'date' | 'slot'> {
+  const scale = (f: Macros, k: number) => ({ kcal: round(f.kcal * k), protein: round(f.protein * k, 1), carbs: round(f.carbs * k, 1), fat: round(f.fat * k, 1) })
+  if (p.kind === 'mine') return { name: p.food.name, servings: amount, foodId: p.food.id, ...scale(p.food, amount) }
+  const f = p.food
+  const grams = unit === 'g' ? amount : amount * f.grams
+  return {
+    name: unit === 'g' ? `${f.name} (${round(grams)} ${f.unit})` : f.name,
+    servings: unit === 'g' ? 1 : amount,
+    ...scale(f, grams / 100),
+  }
+}
 
 export function FoodPage({ data, update }: { data: AppData; update: Update }) {
   const [date, setDate] = useState(toISODate())
   const [slot, setSlot] = useState<MealSlot>(defaultSlot())
+  const [mode, setMode] = useState<'search' | 'new'>('search')
   const [query, setQuery] = useState('')
-  const [servings, setServings] = useState(1)
-  const [mode, setMode] = useState<'library' | 'quick'>('library')
-  const [quick, setQuick] = useState({ name: '', kcal: '', protein: '', carbs: '', fat: '' })
+  const [filter, setFilter] = useState<Filter>('all')
+  const [limit, setLimit] = useState(PAGE)
+  const [picked, setPicked] = useState<Pick | null>(null)
+  const [amount, setAmount] = useState('1')
+  const [unit, setUnit] = useState<Unit>('serving')
+  const [added, setAdded] = useState('')
+  const [form, setForm] = useState(blankNew)
 
   const dayMeals = data.meals.filter((m) => m.date === date)
   const total = sumMacros(dayMeals)
 
   const results = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    return [...data.foods]
-      .filter((f) => !q || f.name.toLowerCase().includes(q) || f.tags.some((t) => t.toLowerCase().includes(q)))
-      .sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name))
-  }, [data.foods, query])
+    const words = norm(query).split(/\s+/).filter(Boolean)
+    const matches = (text: string) => words.every((w) => norm(text).includes(w))
+    const first = words[0] ?? ''
+    const relevance = (a: string, b: string) => Number(!norm(a).startsWith(first)) - Number(!norm(b).startsWith(first)) || a.localeCompare(b)
+    const mine: Pick[] = filter === 'all' || filter === 'mine'
+      ? data.foods
+          .filter((f) => matches(`${f.name} ${f.tags.join(' ')}`))
+          .sort((a, b) => Number(b.favorite) - Number(a.favorite) || relevance(a.name, b.name))
+          .map((food) => ({ kind: 'mine', food }))
+      : []
+    const db: Pick[] = filter === 'mine'
+      ? []
+      : FOOD_DB
+          .filter((f) => (filter === 'all' || f.category === filter) && matches(`${f.name} ${CATEGORY_LABEL[f.category]}`))
+          .sort((a, b) => relevance(a.name, b.name))
+          .map((food) => ({ kind: 'db', food }))
+    return [...mine, ...db]
+  }, [data.foods, query, filter])
 
-  const logFood = (f: Food) => {
-    update((d) => ({
-      ...d,
-      meals: [
-        ...d.meals,
-        {
-          id: uid(), date, slot, name: f.name, servings, foodId: f.id,
-          kcal: round(f.kcal * servings), protein: round(f.protein * servings, 1),
-          carbs: round(f.carbs * servings, 1), fat: round(f.fat * servings, 1),
-        },
-      ],
-    }))
-    setServings(1)
+  const search = (q: string) => {
+    setQuery(q)
+    setLimit(PAGE)
+    setPicked(null)
   }
 
-  const logQuick = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!quick.name.trim() || !quick.kcal) return
-    update((d) => ({
-      ...d,
-      meals: [...d.meals, {
-        id: uid(), date, slot, name: quick.name.trim(), servings: 1,
-        kcal: +quick.kcal || 0, protein: +quick.protein || 0, carbs: +quick.carbs || 0, fat: +quick.fat || 0,
-      }],
-    }))
-    setQuick({ name: '', kcal: '', protein: '', carbs: '', fat: '' })
+  const pick = (p: Pick) => {
+    setPicked(picked && keyOf(picked) === keyOf(p) ? null : p)
+    setAmount('1')
+    setUnit('serving')
   }
 
-  const saveQuickToLibrary = () => {
-    if (!quick.name.trim() || !quick.kcal) return
+  const switchUnit = (u: Unit) => {
+    if (picked?.kind !== 'db') return
+    setUnit(u)
+    setAmount(u === 'g' ? String(picked.food.grams) : '1')
+  }
+
+  const logEntry = (entry: Omit<MealEntry, 'id' | 'date' | 'slot'>, extra?: Food) => {
+    update((d) => ({
+      ...d,
+      foods: extra ? [...d.foods, extra] : d.foods,
+      meals: [...d.meals, { ...entry, id: uid(), date, slot }],
+    }))
+    setAdded(`Added ${entry.name} to ${cap(slot)} (${entry.kcal} kcal)`)
+  }
+
+  const logPicked = () => {
+    if (!picked || !(+amount > 0)) return
+    logEntry(portion(picked, +amount, unit))
+    setPicked(null)
+  }
+
+  const saveToMine = (f: DbFood) => {
+    const k = f.grams / 100
     update((d) => ({
       ...d,
       foods: [...d.foods, {
-        id: uid(), name: quick.name.trim(), serving: '1 serving', tags: [], favorite: false,
-        kcal: +quick.kcal || 0, protein: +quick.protein || 0, carbs: +quick.carbs || 0, fat: +quick.fat || 0,
+        id: uid(), name: f.name, serving: `${f.serving} (${f.grams} ${f.unit})`, tags: [CATEGORY_LABEL[f.category].toLowerCase()], favorite: false,
+        kcal: round(f.kcal * k), protein: round(f.protein * k, 1), carbs: round(f.carbs * k, 1), fat: round(f.fat * k, 1),
       }],
     }))
   }
 
-  const remove = (id: string) => update((d) => ({ ...d, meals: d.meals.filter((m) => m.id !== id) }))
+  const startNew = () => {
+    setForm({ ...blankNew, name: query.trim() })
+    setMode('new')
+    setPicked(null)
+  }
+
+  const submitNew = (e: React.FormEvent) => {
+    e.preventDefault()
+    const name = form.name.trim()
+    if (!name || form.kcal === '') return
+    const food: Food = {
+      id: uid(), name, serving: form.serving.trim() || '1 serving', tags: [], favorite: false,
+      kcal: +form.kcal || 0, protein: +form.protein || 0, carbs: +form.carbs || 0, fat: +form.fat || 0,
+    }
+    const { id: _id, serving: _serving, tags: _tags, favorite: _favorite, ...macros } = food
+    logEntry({ ...macros, name, servings: 1, ...(form.save ? { foodId: food.id } : {}) }, form.save ? food : undefined)
+    setForm(blankNew)
+    setQuery('')
+    setMode('search')
+  }
+
+  const shown = results.slice(0, limit)
+  const preview = picked && +amount > 0 ? portion(picked, +amount, unit) : null
 
   return (
     <div className="stack">
@@ -77,8 +144,8 @@ export function FoodPage({ data, update }: { data: AppData; update: Update }) {
         <div className="card-head">
           <h2>Log food</h2>
           <div className="seg">
-            <button className={mode === 'library' ? 'on' : ''} onClick={() => setMode('library')}>My foods</button>
-            <button className={mode === 'quick' ? 'on' : ''} onClick={() => setMode('quick')}>Quick add</button>
+            <button className={mode === 'search' ? 'on' : ''} onClick={() => setMode('search')}>Find food</button>
+            <button className={mode === 'new' ? 'on' : ''} onClick={startNew}>Add new food</button>
           </div>
         </div>
         <div className="chips">
@@ -86,41 +153,83 @@ export function FoodPage({ data, update }: { data: AppData; update: Update }) {
             <button key={s} className={'chip' + (slot === s ? ' on' : '')} onClick={() => setSlot(s)}>{cap(s)}</button>
           ))}
         </div>
+        {added && <p className="small added" role="status">✓ {added}</p>}
 
-        {mode === 'library' ? (
+        {mode === 'search' ? (
           <>
-            <div className="row">
-              <input placeholder="Search your foods or tags…" value={query} onChange={(e) => setQuery(e.target.value)} />
-              <label className="inline">
-                Servings
-                <input type="number" min={0.25} step={0.25} value={servings} onChange={(e) => setServings(Math.max(0.25, +e.target.value || 1))} style={{ width: 80 }} />
-              </label>
+            <input type="search" placeholder={`Search ${FOOD_DB.length + data.foods.length} foods: banana, chicken, pizza…`} value={query} onChange={(e) => search(e.target.value)} />
+            <div className="chips scroll" role="group" aria-label="Food category">
+              {(['all', 'mine', ...FOOD_CATEGORIES] as Filter[]).map((c) => (
+                <button key={c} className={'chip' + (filter === c ? ' on' : '')} onClick={() => { setFilter(c); setLimit(PAGE); setPicked(null) }}>
+                  {c === 'all' ? 'All' : c === 'mine' ? 'My foods' : CATEGORY_LABEL[c]}
+                </button>
+              ))}
             </div>
             <ul className="list">
-              {results.map((f) => (
-                <li key={f.id}>
-                  <div>
-                    <div className="item-title">{f.favorite && <span title="Favorite">★ </span>}{f.name}</div>
-                    <div className="muted small">
-                      {f.serving} · {f.kcal} kcal · P {f.protein} · C {f.carbs} · F {f.fat}
-                    </div>
-                  </div>
-                  <button className="btn small primary" onClick={() => logFood(f)}>Add{servings !== 1 ? ` ×${servings}` : ''}</button>
-                </li>
-              ))}
-              {results.length === 0 && <li className="muted">No matches. Add it under “Food library” below, or use Quick add.</li>}
+              {shown.map((p) => {
+                const isPicked = picked !== null && keyOf(picked) === keyOf(p)
+                return (
+                  <li key={keyOf(p)} className={'food-row' + (isPicked ? ' picked' : '')}>
+                    <button className="row-btn" aria-expanded={isPicked} onClick={() => pick(p)}>
+                      <span className="item-title">{p.kind === 'mine' && p.food.favorite && '★ '}{p.food.name}</span>
+                      <span className="muted small">
+                        {p.kind === 'mine'
+                          ? <>{p.food.serving} · {p.food.kcal} kcal · <span className="tag">my food</span></>
+                          : <>{p.food.serving} ({p.food.grams} {p.food.unit}) · {round((p.food.kcal * p.food.grams) / 100)} kcal · {p.food.kcal} kcal/100 {p.food.unit}</>}
+                      </span>
+                    </button>
+                    {isPicked && (
+                      <div className="pick-panel">
+                        <div className="row">
+                          <input type="number" inputMode="decimal" min={0} step="any" aria-label="Amount" value={amount} autoFocus onFocus={(e) => e.target.select()} onChange={(e) => setAmount(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && logPicked()} style={{ width: 90, flex: 'none', minWidth: 0 }} />
+                          {p.kind === 'db' ? (
+                            <div className="seg">
+                              <button className={unit === 'serving' ? 'on' : ''} onClick={() => switchUnit('serving')}>× {p.food.serving}</button>
+                              <button className={unit === 'g' ? 'on' : ''} onClick={() => switchUnit('g')}>{p.food.unit}</button>
+                            </div>
+                          ) : (
+                            <span className="muted small">× {p.food.serving}</span>
+                          )}
+                        </div>
+                        <div className="small">
+                          {preview ? <>= <strong>{preview.kcal} kcal</strong> · P {preview.protein} g · C {preview.carbs} g · F {preview.fat} g</> : <span className="muted">Enter an amount</span>}
+                        </div>
+                        <div className="row">
+                          <button className="btn primary small" disabled={!preview} onClick={logPicked}>Add to {cap(slot)}</button>
+                          {p.kind === 'db' && (data.foods.some((f) => f.name === p.food.name)
+                            ? <span className="muted small">In my foods</span>
+                            : <button className="btn small" onClick={() => saveToMine(p.food)}>☆ Save to my foods</button>)}
+                        </div>
+                      </div>
+                    )}
+                  </li>
+                )
+              })}
+              {results.length > limit && (
+                <li><button className="link" onClick={() => setLimit(limit + PAGE)}>Show more ({results.length - limit} left)</button></li>
+              )}
+              <li className="muted small not-found">
+                {results.length === 0 ? `No food matches “${query}”. ` : 'Can’t find it? '}
+                <button className="link" onClick={startNew}>Add {query.trim() ? `“${query.trim()}”` : 'your own food'}</button>
+              </li>
             </ul>
           </>
         ) : (
-          <form className="grid-form" onSubmit={logQuick}>
-            <input className="span2" placeholder="What did you eat?" value={quick.name} onChange={(e) => setQuick({ ...quick, name: e.target.value })} required />
-            <NumField label="kcal" value={quick.kcal} onChange={(v) => setQuick({ ...quick, kcal: v })} required />
-            <NumField label="Protein g" value={quick.protein} onChange={(v) => setQuick({ ...quick, protein: v })} />
-            <NumField label="Carbs g" value={quick.carbs} onChange={(v) => setQuick({ ...quick, carbs: v })} />
-            <NumField label="Fat g" value={quick.fat} onChange={(v) => setQuick({ ...quick, fat: v })} />
+          <form className="grid-form" onSubmit={submitNew}>
+            <p className="muted small span2 flush">Find the numbers on the package label. Enter them for the amount you ate (or one serving).</p>
+            <input className="span2" placeholder="Food name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required autoFocus />
+            <input className="span2" placeholder="Serving (e.g. 1 bowl, 100 g)" value={form.serving} onChange={(e) => setForm({ ...form, serving: e.target.value })} />
+            <NumField label="kcal" value={form.kcal} onChange={(v) => setForm({ ...form, kcal: v })} required />
+            <NumField label="Protein g" value={form.protein} onChange={(v) => setForm({ ...form, protein: v })} />
+            <NumField label="Carbs g" value={form.carbs} onChange={(v) => setForm({ ...form, carbs: v })} />
+            <NumField label="Fat g" value={form.fat} onChange={(v) => setForm({ ...form, fat: v })} />
+            <label className="check span2">
+              <input type="checkbox" checked={form.save} onChange={(e) => setForm({ ...form, save: e.target.checked })} />
+              Save to my foods so I can find it next time
+            </label>
             <div className="span2 row">
-              <button className="btn primary" type="submit">Log it</button>
-              <button className="btn" type="button" onClick={saveQuickToLibrary}>Save to my foods</button>
+              <button className="btn primary" type="submit">Add to {cap(slot)}</button>
+              <button className="btn" type="button" onClick={() => setMode('search')}>Cancel</button>
             </div>
           </form>
         )}
@@ -144,7 +253,7 @@ export function FoodPage({ data, update }: { data: AppData; update: Update }) {
                       <div className="item-title">{m.name}{m.servings !== 1 ? ` ×${m.servings}` : ''}</div>
                       <div className="muted small">{m.kcal} kcal · P {m.protein} · C {m.carbs} · F {m.fat}</div>
                     </div>
-                    <button className="icon-btn" aria-label={`Remove ${m.name}`} onClick={() => remove(m.id)}>✕</button>
+                    <button className="icon-btn" aria-label={`Remove ${m.name}`} onClick={() => update((d) => ({ ...d, meals: d.meals.filter((x) => x.id !== m.id) }))}>✕</button>
                   </li>
                 ))}
               </ul>
@@ -192,7 +301,7 @@ function FoodLibrary({ data, update }: { data: AppData; update: Update }) {
   return (
     <section className="card">
       <div className="card-head">
-        <h2>Food library <span className="muted small">({data.foods.length})</span></h2>
+        <h2>My foods <span className="muted small">({data.foods.length})</span></h2>
         <button className="link" onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Manage'}</button>
       </div>
       {open && (

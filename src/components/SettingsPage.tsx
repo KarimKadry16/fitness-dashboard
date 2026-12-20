@@ -1,30 +1,24 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import type { AppData, GoalType, Settings } from '../types'
-import { dailyTargets, fromDisplayWeight, toDisplayWeight, toISODate } from '../utils'
+import { ACTIVITY_LEVELS, dailyTargets, DEFAULT_PACE, formatPace, fromDisplayWeight, goalAdjust, PACES, toDisplayWeight, toISODate } from '../utils'
 import { TargetBreakdown } from './TargetBreakdown'
+import { CalorieWizard } from './CalorieWizard'
 import { defaultData, isAppData } from '../store'
 
 type Update = (fn: (d: AppData) => AppData) => void
 
 const GOALS: { id: GoalType; label: string; hint: string }[] = [
-  { id: 'lose', label: 'Lose fat', hint: '≈ −500 kcal/day' },
+  { id: 'lose', label: 'Lose fat', hint: 'Eat less than you burn' },
   { id: 'maintain', label: 'Maintain', hint: 'Eat at maintenance' },
-  { id: 'gain', label: 'Build muscle', hint: '≈ +300 kcal/day' },
+  { id: 'gain', label: 'Build muscle', hint: 'Eat a bit more than you burn' },
   { id: 'custom', label: 'Custom', hint: 'Set your own numbers' },
-]
-
-const ACTIVITY_LEVELS = [
-  { v: 1.2, label: 'Mostly sitting' },
-  { v: 1.375, label: 'Light (1–3 workouts/wk)' },
-  { v: 1.55, label: 'Moderate (3–5/wk)' },
-  { v: 1.725, label: 'Very active (6–7/wk)' },
-  { v: 1.9, label: 'Athlete / physical job' },
 ]
 
 export function SettingsPage({ data, update, replace }: { data: AppData; update: Update; replace: (d: AppData) => void }) {
   const s = data.settings
   const p = s.profile
   const fileRef = useRef<HTMLInputElement>(null)
+  const [wizard, setWizard] = useState(false)
   const set = (patch: Partial<Settings>) => update((d) => ({ ...d, settings: { ...d.settings, ...patch } }))
   const setProfile = (patch: Partial<Settings['profile']>) => set({ profile: { ...p, ...patch } })
 
@@ -58,15 +52,31 @@ export function SettingsPage({ data, update, replace }: { data: AppData; update:
     <div className="stack">
       <section className="card">
         <h2>Your goal</h2>
+        <div className="row wizard-cta">
+          <button className="btn primary" onClick={() => setWizard(true)}>Calculate my calories</button>
+          <span className="muted small">Answer a few quick questions and get your target on the spot.</span>
+        </div>
         <div className="goal-grid">
           {GOALS.map((g) => (
-            <button key={g.id} className={'goal' + (s.goal === g.id ? ' on' : '')} onClick={() => (g.id === 'custom' ? setManual({ goal: 'custom' }) : set({ goal: g.id, autoTargets: true }))}>
+            <button key={g.id} className={'goal' + (s.goal === g.id ? ' on' : '')} onClick={() => (g.id === 'custom' ? setManual({ goal: 'custom' }) : set({ goal: g.id, autoTargets: true, pace: g.id !== s.goal && g.id !== 'maintain' ? DEFAULT_PACE[g.id] : s.pace }))}>
               <strong>{g.label}</strong>
               <span className="muted small">{g.hint}</span>
             </button>
           ))}
         </div>
+        {(s.goal === 'lose' || s.goal === 'gain') && (
+          <label className="field pace">
+            <span>How fast?</span>
+            <select value={s.pace} onChange={(e) => set({ pace: +e.target.value, autoTargets: true })}>
+              {PACES[s.goal].map((o) => {
+                const adj = goalAdjust(s.goal, o.kg)
+                return <option key={o.kg} value={o.kg}>{o.label}: {formatPace(o.kg, s.weightUnit)} a week ({adj < 0 ? '−' : '+'}{Math.abs(adj)} kcal a day)</option>
+              })}
+            </select>
+          </label>
+        )}
       </section>
+      {wizard && <CalorieWizard data={data} update={update} onClose={() => setWizard(false)} />}
 
       <section className="card">
         <h2>Target calculator</h2>
@@ -88,7 +98,7 @@ export function SettingsPage({ data, update, replace }: { data: AppData; update:
           <label className="field span2">
             <span>Activity level</span>
             <select value={p.activityFactor} onChange={(e) => setProfile({ activityFactor: +e.target.value })}>
-              {ACTIVITY_LEVELS.map((l) => <option key={l.v} value={l.v}>{l.label}</option>)}
+              {ACTIVITY_LEVELS.map((l) => <option key={l.v} value={l.v}>{l.label}: {l.hint}</option>)}
             </select>
           </label>
         </div>

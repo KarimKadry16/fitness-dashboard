@@ -55,17 +55,45 @@ export function estimateMaintenance(p: Profile): number {
   return Math.round(bmr * p.activityFactor)
 }
 
-export const GOAL_ADJUST: Record<Exclude<GoalType, 'custom'>, number> = {
-  lose: -500,
-  maintain: 0,
-  gain: 300,
+const KCAL_PER_KG = 7700 // approximate energy in 1 kg of body weight change
+
+export const ACTIVITY_LEVELS = [
+  { v: 1.2, label: 'Mostly sitting', hint: 'Desk job, little or no exercise' },
+  { v: 1.375, label: 'Lightly active', hint: '1–3 workouts a week, or on your feet part of the day' },
+  { v: 1.55, label: 'Moderately active', hint: '3–5 workouts a week' },
+  { v: 1.725, label: 'Very active', hint: '6–7 workouts a week' },
+  { v: 1.9, label: 'Extremely active', hint: 'Physical job plus training, or athlete' },
+]
+
+export const PACES: Record<'lose' | 'gain', { kg: number; label: string; hint: string }[]> = {
+  lose: [
+    { kg: 0.25, label: 'Gentle', hint: 'Easiest to stick to' },
+    { kg: 0.5, label: 'Steady', hint: 'Recommended for most people' },
+    { kg: 0.75, label: 'Faster', hint: 'You will feel hungrier' },
+    { kg: 1, label: 'Aggressive', hint: 'Only if you have a lot to lose; hard to sustain' },
+  ],
+  gain: [
+    { kg: 0.1, label: 'Slow', hint: 'Leanest gain' },
+    { kg: 0.25, label: 'Steady', hint: 'Recommended for most people' },
+    { kg: 0.5, label: 'Faster', hint: 'More of the gain will be fat' },
+  ],
+}
+export const DEFAULT_PACE = { lose: 0.5, gain: 0.25 }
+
+export const formatPace = (kg: number, unit: 'kg' | 'lb') => (unit === 'kg' ? `${kg} kg` : `${round(kg / KG_PER_LB, 1)} lb`)
+
+/** Daily calories above or below maintenance needed to change weight at `pace` kg a week. */
+export function goalAdjust(goal: GoalType, pace: number): number {
+  if (goal !== 'lose' && goal !== 'gain') return 0
+  const kcal = Math.round((pace * KCAL_PER_KG) / 7 / 10) * 10
+  return goal === 'lose' ? -kcal : kcal
 }
 
 export const MIN_KCAL = 1200
 
 /** Suggested daily targets for a goal. Protein scales with body weight; fat ~28% of energy; carbs fill the rest. */
-export function suggestTargets(p: Profile, goal: Exclude<GoalType, 'custom'>, maintenance = estimateMaintenance(p)): Macros {
-  const kcal = Math.max(MIN_KCAL, maintenance + GOAL_ADJUST[goal])
+export function suggestTargets(p: Profile, goal: Exclude<GoalType, 'custom'>, pace: number, maintenance = estimateMaintenance(p)): Macros {
+  const kcal = Math.max(MIN_KCAL, maintenance + goalAdjust(goal, pace))
   const proteinPerKg = goal === 'maintain' ? 1.6 : 1.8
   const protein = Math.round(p.weightKg * proteinPerKg)
   const fat = Math.round((kcal * 0.28) / 9)
@@ -81,7 +109,6 @@ export function movingAverage(values: number[], window = 7): number[] {
   })
 }
 
-const KCAL_PER_KG = 7700 // approximate energy in 1 kg of body weight change
 export const MIN_LOGGED_DAYS = 10
 export const MIN_WEIGH_INS = 4
 export const MIN_WEIGHT_SPAN = 14
@@ -142,6 +169,6 @@ export function adaptiveMaintenance(data: AppData, today = toISODate()): Mainten
 /** The targets in effect today: calculated when autoTargets is on, otherwise the saved numbers. */
 export function dailyTargets(data: AppData): Macros {
   const s = data.settings
-  if (s.autoTargets && s.goal !== 'custom') return suggestTargets(s.profile, s.goal, adaptiveMaintenance(data).kcal)
+  if (s.autoTargets && s.goal !== 'custom') return suggestTargets(s.profile, s.goal, s.pace, adaptiveMaintenance(data).kcal)
   return { kcal: s.calorieTarget, protein: s.proteinTarget, carbs: s.carbsTarget, fat: s.fatTarget }
 }

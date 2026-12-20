@@ -189,3 +189,25 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px v
 .callout { background: var(--accent-soft); border-color: transparent; }
 
 .flush { margin: 6px 0 0; }
+
+.modal-back { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, 0.45); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.modal { width: 100%; max-width: 460px; max-height: calc(100vh - 32px); overflow: auto; }
+.wiz-title { font-size: 20px !important; margin: 16px 0 4px !important; }
+.wiz-nav { justify-content: flex-end; margin-top: 16px; }
+.options { display: grid; gap: 8px; margin: 12px 0 0; }
+.goal:disabled { opacity: 0.5; cursor: not-allowed; }
+.big-answer { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 18px; color: var(--ink-2); }
+.big-answer input { font-size: 24px; font-weight: 600; max-width: 160px; }
+.result-num { font-size: 40px; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.wizard-cta { margin-bottom: 12px; }
+.pace { margin-top: 12px; }
+.added { color: var(--accent); font-weight: 600; margin: 0 0 10px; }
+.chips.scroll { flex-wrap: nowrap; overflow-x: auto; margin: 10px 0 4px; padding-bottom: 4px; }
+.chips.scroll .chip { white-space: nowrap; flex: none; }
+.list li.food-row { flex-direction: column; align-items: stretch; gap: 8px; }
+.food-row.picked { background: var(--accent-soft); margin: 0 -10px; padding: 10px; border-radius: 10px; }
+.row-btn { border: 0; background: none; padding: 0; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 2px; width: 100%; }
+.pick-panel { display: flex; flex-direction: column; gap: 8px; }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.seg button { text-transform: none; }
+.list li.not-found { display: block; }

@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import type { AppData, GoalType, Settings } from '../types'
-import { estimateMaintenance, fromDisplayWeight, suggestTargets, toDisplayWeight, toISODate } from '../utils'
+import { dailyTargets, fromDisplayWeight, toDisplayWeight, toISODate } from '../utils'
+import { TargetBreakdown } from './TargetBreakdown'
 import { defaultData, isAppData } from '../store'
 
 type Update = (fn: (d: AppData) => AppData) => void
@@ -27,12 +28,12 @@ export function SettingsPage({ data, update, replace }: { data: AppData; update:
   const set = (patch: Partial<Settings>) => update((d) => ({ ...d, settings: { ...d.settings, ...patch } }))
   const setProfile = (patch: Partial<Settings['profile']>) => set({ profile: { ...p, ...patch } })
 
-  const maintenance = estimateMaintenance(p)
-  const suggestion = s.goal !== 'custom' ? suggestTargets(p, s.goal) : null
-  const macroKcal = s.proteinTarget * 4 + s.carbsTarget * 4 + s.fatTarget * 9
+  const target = dailyTargets(data)
+  const macroKcal = target.protein * 4 + target.carbs * 4 + target.fat * 9
 
-  const applySuggestion = () =>
-    suggestion && set({ calorieTarget: suggestion.kcal, proteinTarget: suggestion.protein, carbsTarget: suggestion.carbs, fatTarget: suggestion.fat })
+  // Switch to fixed numbers, starting from whatever is in effect now.
+  const setManual = (patch: Partial<Settings> = {}) =>
+    set({ autoTargets: false, calorieTarget: target.kcal, proteinTarget: target.protein, carbsTarget: target.carbs, fatTarget: target.fat, ...patch })
 
   const exportData = () => {
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
@@ -59,7 +60,7 @@ export function SettingsPage({ data, update, replace }: { data: AppData; update:
         <h2>Your goal</h2>
         <div className="goal-grid">
           {GOALS.map((g) => (
-            <button key={g.id} className={'goal' + (s.goal === g.id ? ' on' : '')} onClick={() => set({ goal: g.id })}>
+            <button key={g.id} className={'goal' + (s.goal === g.id ? ' on' : '')} onClick={() => (g.id === 'custom' ? setManual({ goal: 'custom' }) : set({ goal: g.id, autoTargets: true }))}>
               <strong>{g.label}</strong>
               <span className="muted small">{g.hint}</span>
             </button>
@@ -69,7 +70,7 @@ export function SettingsPage({ data, update, replace }: { data: AppData; update:
 
       <section className="card">
         <h2>Target calculator</h2>
-        <p className="muted small">Estimates maintenance with the Mifflin–St Jeor formula. It's a starting point: adjust after 2–3 weeks based on your weight trend.</p>
+        <p className="muted small">Starts from the Mifflin–St Jeor formula, then corrects itself using the meals and weights you log. Fill this in so the starting point fits you.</p>
         <div className="grid-form">
           <label className="field">
             <span>Sex</span>
@@ -92,23 +93,22 @@ export function SettingsPage({ data, update, replace }: { data: AppData; update:
           </label>
         </div>
         <div className="suggest">
-          <div>Estimated maintenance: <strong>{maintenance.toLocaleString()} kcal</strong></div>
-          {suggestion && (
-            <>
-              <div className="muted small">Suggested for this goal: {suggestion.kcal} kcal · P {suggestion.protein} g · C {suggestion.carbs} g · F {suggestion.fat} g</div>
-              <button className="btn primary small" onClick={applySuggestion}>Use these targets</button>
-            </>
-          )}
+          <TargetBreakdown data={data} />
         </div>
       </section>
 
       <section className="card">
         <h2>Daily targets</h2>
+        <label className="check">
+          <input type="checkbox" checked={s.autoTargets && s.goal !== 'custom'} disabled={s.goal === 'custom'} onChange={(e) => (e.target.checked ? set({ autoTargets: true }) : setManual())} />
+          Calculate and adjust these for my goal
+        </label>
+        <p className="muted small">{s.goal === 'custom' ? 'Pick another goal above to use automatic targets.' : 'Editing calories or macros switches to your own fixed numbers.'}</p>
         <div className="grid-form">
-          <label className="field"><span>Calories</span><input type="number" value={s.calorieTarget} onChange={(e) => set({ calorieTarget: +e.target.value || 0, goal: s.goal })} /></label>
-          <label className="field"><span>Protein (g)</span><input type="number" value={s.proteinTarget} onChange={(e) => set({ proteinTarget: +e.target.value || 0 })} /></label>
-          <label className="field"><span>Carbs (g)</span><input type="number" value={s.carbsTarget} onChange={(e) => set({ carbsTarget: +e.target.value || 0 })} /></label>
-          <label className="field"><span>Fat (g)</span><input type="number" value={s.fatTarget} onChange={(e) => set({ fatTarget: +e.target.value || 0 })} /></label>
+          <label className="field"><span>Calories</span><input type="number" value={target.kcal} onChange={(e) => setManual({ calorieTarget: +e.target.value || 0 })} /></label>
+          <label className="field"><span>Protein (g)</span><input type="number" value={target.protein} onChange={(e) => setManual({ proteinTarget: +e.target.value || 0 })} /></label>
+          <label className="field"><span>Carbs (g)</span><input type="number" value={target.carbs} onChange={(e) => setManual({ carbsTarget: +e.target.value || 0 })} /></label>
+          <label className="field"><span>Fat (g)</span><input type="number" value={target.fat} onChange={(e) => setManual({ fatTarget: +e.target.value || 0 })} /></label>
           <label className="field"><span>Active minutes / week</span><input type="number" value={s.weeklyActiveMinutes} onChange={(e) => set({ weeklyActiveMinutes: +e.target.value || 0 })} /></label>
           <label className="field"><span>Weight unit</span>
             <select value={s.weightUnit} onChange={(e) => set({ weightUnit: e.target.value as 'kg' | 'lb' })}>
@@ -116,8 +116,8 @@ export function SettingsPage({ data, update, replace }: { data: AppData; update:
             </select>
           </label>
         </div>
-        {Math.abs(macroKcal - s.calorieTarget) > 100 && (
-          <p className="small warn">ⓘ Your macros add up to {macroKcal.toLocaleString()} kcal, which is {macroKcal > s.calorieTarget ? 'more' : 'less'} than your calorie target.</p>
+        {Math.abs(macroKcal - target.kcal) > 100 && (
+          <p className="small warn">ⓘ Your macros add up to {macroKcal.toLocaleString()} kcal, which is {macroKcal > target.kcal ? 'more' : 'less'} than your calorie target.</p>
         )}
         <label className="check">
           <input type="checkbox" checked={s.addExerciseCalories} onChange={(e) => set({ addExerciseCalories: e.target.checked })} />

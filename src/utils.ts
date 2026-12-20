@@ -1,4 +1,4 @@
-import type { GoalType, Macros, Profile } from './types'
+import type { AppData, GoalType, Macros, Profile } from './types'
 
 export const uid = () =>
   Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
@@ -61,9 +61,11 @@ export const GOAL_ADJUST: Record<Exclude<GoalType, 'custom'>, number> = {
   gain: 300,
 }
 
+export const MIN_KCAL = 1200
+
 /** Suggested daily targets for a goal. Protein scales with body weight; fat ~28% of energy; carbs fill the rest. */
-export function suggestTargets(p: Profile, goal: Exclude<GoalType, 'custom'>) {
-  const kcal = Math.max(1200, estimateMaintenance(p) + GOAL_ADJUST[goal])
+export function suggestTargets(p: Profile, goal: Exclude<GoalType, 'custom'>, maintenance = estimateMaintenance(p)): Macros {
+  const kcal = Math.max(MIN_KCAL, maintenance + GOAL_ADJUST[goal])
   const proteinPerKg = goal === 'maintain' ? 1.6 : 1.8
   const protein = Math.round(p.weightKg * proteinPerKg)
   const fat = Math.round((kcal * 0.28) / 9)
@@ -77,4 +79,69 @@ export function movingAverage(values: number[], window = 7): number[] {
     const slice = values.slice(Math.max(0, i - window + 1), i + 1)
     return slice.reduce((a, b) => a + b, 0) / slice.length
   })
+}
+
+const KCAL_PER_KG = 7700 // approximate energy in 1 kg of body weight change
+export const MIN_LOGGED_DAYS = 10
+export const MIN_WEIGH_INS = 4
+export const MIN_WEIGHT_SPAN = 14
+
+export interface MaintenanceEstimate {
+  kcal: number
+  formula: number
+  measured: number | null // null until there is enough logged data
+  loggedDays: number
+  weighIns: number
+}
+
+/**
+ * Maintenance from the formula, corrected by what actually happened:
+ * average intake minus the energy stored (or plus the energy lost) as body weight.
+ * Uses the 4 full weeks ending last Sunday, so new logs move targets once a week rather than daily.
+ */
+export function adaptiveMaintenance(data: AppData, today = toISODate()): MaintenanceEstimate {
+  const { profile, addExerciseCalories } = data.settings
+  const formula = estimateMaintenance(profile)
+  const [y, m, d] = today.split('-').map(Number)
+  const window = lastNDays(addDays(today, -(new Date(y, m - 1, d).getDay() || 7)), 28)
+
+  const points = window.flatMap((date, x) => {
+    const w = data.weights.find((e) => e.date === date)
+    return w ? [{ x, kg: w.kg }] : []
+  })
+  const first = points[0]?.x ?? 0
+  const last = points[points.length - 1]?.x ?? 0
+
+  // Only count intake while weight was being tracked. Very low days are almost always half-logged.
+  const period = points.length ? window.slice(first, last + 1) : window
+  const intake = period
+    .map((date) => sumMacros(data.meals.filter((e) => e.date === date)).kcal)
+    .filter((kcal) => kcal > 0 && kcal >= formula * 0.4)
+
+  const result = { formula, loggedDays: intake.length, weighIns: points.length }
+  if (intake.length < MIN_LOGGED_DAYS || points.length < MIN_WEIGH_INS || period.length < MIN_WEIGHT_SPAN) {
+    return { ...result, kcal: formula, measured: null }
+  }
+
+  // Least-squares slope is steadier than comparing the first and last weigh-in.
+  const mx = points.reduce((a, b) => a + b.x, 0) / points.length
+  const my = points.reduce((a, b) => a + b.kg, 0) / points.length
+  const slope = points.reduce((a, b) => a + (b.x - mx) * (b.kg - my), 0) / points.reduce((a, b) => a + (b.x - mx) ** 2, 0)
+
+  // If exercise is added to the budget separately, leave it out here so it isn't counted twice.
+  const exercise = addExerciseCalories
+    ? data.activities.filter((a) => period.includes(a.date)).reduce((a, b) => a + b.kcal, 0) / period.length
+    : 0
+  const raw = intake.reduce((a, b) => a + b, 0) / intake.length - slope * KCAL_PER_KG - exercise
+  const measured = Math.round(Math.min(formula * 1.25, Math.max(formula * 0.75, raw)))
+  // Lean on the logs more as they fill up; fully trusted from 3 weeks of logged days.
+  const trust = Math.min(1, intake.length / 21)
+  return { ...result, measured, kcal: Math.round(formula + (measured - formula) * trust) }
+}
+
+/** The targets in effect today: calculated when autoTargets is on, otherwise the saved numbers. */
+export function dailyTargets(data: AppData): Macros {
+  const s = data.settings
+  if (s.autoTargets && s.goal !== 'custom') return suggestTargets(s.profile, s.goal, adaptiveMaintenance(data).kcal)
+  return { kcal: s.calorieTarget, protein: s.proteinTarget, carbs: s.carbsTarget, fat: s.fatTarget }
 }

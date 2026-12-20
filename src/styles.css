@@ -187,3 +187,5 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px v
 .goal.on { border-color: var(--accent); background: var(--accent-soft); }
 .suggest { background: var(--surface-2); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .callout { background: var(--accent-soft); border-color: transparent; }
+
+.flush { margin: 6px 0 0; }

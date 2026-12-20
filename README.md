@@ -7,7 +7,7 @@ A private, single-user dashboard for logging meals, workouts and weight against 
 ## Features (MVP)
 
 - **Today dashboard**: calories left/over, eaten vs burned, weekly active minutes, weight trend, macro progress bars, 14-day calorie chart with target line, 30-day weight chart with 7-day average.
-- **Flexible goals**: lose / maintain / gain / custom. Built-in calculator (Mifflin–St Jeor) suggests calories and macros; every number can be overridden. Optional "eat back" exercise calories. kg or lb.
+- **Flexible goals**: lose / maintain / gain / custom. Built-in calculator (Mifflin–St Jeor) sets calories and macros when you pick a goal, then corrects them weekly from your logged intake and weight trend; every number can be overridden. Optional "eat back" exercise calories. kg or lb.
 - **Custom meals**: build your own food library (per-serving kcal + macros, tags, favorites), log by meal slot with servings, or quick-add one-off entries. Logged entries are snapshots, so editing a food never changes past days.
 - **Manual activity tracking**: any activity type (presets + your own), minutes, intensity, notes, kcal (pre-filled with a rough estimate you can override).
 - **Weight log** with history and change since last weigh-in.
@@ -37,6 +37,7 @@ src/
     ActivityPage.tsx     activity logging
     BodyPage.tsx         weight logging
     SettingsPage.tsx     goals, targets, calculator, backup
+    TargetBreakdown.tsx  explains how the calorie target was calculated
     Charts.tsx           BarChart, TrendChart, Meter (plain SVG, no chart library)
   styles.css             all styling, light + dark
 .github/workflows/deploy.yml   GitHub Pages deploy on push to main

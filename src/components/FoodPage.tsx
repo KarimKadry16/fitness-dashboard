@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { AppData, Food, MealSlot } from '../types'
-import { addDays, formatDay, round, sumMacros, toISODate, uid } from '../utils'
+import { addDays, dailyTargets, formatDay, round, sumMacros, toISODate, uid } from '../utils'
 
 const SLOTS: MealSlot[] = ['breakfast', 'lunch', 'dinner', 'snack']
 const defaultSlot = (): MealSlot => {
@@ -129,7 +129,7 @@ export function FoodPage({ data, update }: { data: AppData; update: Update }) {
       <section className="card">
         <div className="card-head">
           <h2>{formatDay(date)}</h2>
-          <span className="muted">{Math.round(total.kcal)} / {data.settings.calorieTarget} kcal · P {Math.round(total.protein)} · C {Math.round(total.carbs)} · F {Math.round(total.fat)}</span>
+          <span className="muted">{Math.round(total.kcal)} / {dailyTargets(data).kcal} kcal · P {Math.round(total.protein)} · C {Math.round(total.carbs)} · F {Math.round(total.fat)}</span>
         </div>
         {SLOTS.map((s) => {
           const items = dayMeals.filter((m) => m.slot === s)

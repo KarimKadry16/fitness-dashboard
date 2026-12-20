@@ -1,14 +1,16 @@
 import type { AppData } from '../types'
-import { formatDay, lastNDays, movingAverage, sumMacros, toDisplayWeight, toISODate } from '../utils'
+import { dailyTargets, formatDay, lastNDays, movingAverage, sumMacros, toDisplayWeight, toISODate } from '../utils'
 import { BarChart, Meter, TrendChart } from './Charts'
+import { TargetBreakdown } from './TargetBreakdown'
 
 export function Dashboard({ data, onNavigate }: { data: AppData; onNavigate: (tab: string) => void }) {
   const s = data.settings
+  const target = dailyTargets(data)
   const today = toISODate()
   const todayMeals = data.meals.filter((m) => m.date === today)
   const eaten = sumMacros(todayMeals)
   const burned = data.activities.filter((a) => a.date === today).reduce((a, b) => a + b.kcal, 0)
-  const budget = s.calorieTarget + (s.addExerciseCalories ? burned : 0)
+  const budget = target.kcal + (s.addExerciseCalories ? burned : 0)
   const remaining = budget - eaten.kcal
 
   const week = lastNDays(today, 7)
@@ -45,7 +47,7 @@ export function Dashboard({ data, onNavigate }: { data: AppData; onNavigate: (ta
             <span className="hero-unit"> kcal {remaining >= 0 ? 'left' : 'over'}</span>
           </div>
           <div className="muted">
-            {s.calorieTarget.toLocaleString()} target{s.addExerciseCalories && burned > 0 ? ` + ${burned} from exercise` : ''} − {Math.round(eaten.kcal).toLocaleString()} eaten
+            {target.kcal.toLocaleString()} target{s.addExerciseCalories && burned > 0 ? ` + ${burned} from exercise` : ''} − {Math.round(eaten.kcal).toLocaleString()} eaten
           </div>
         </div>
         <div className="hero-actions">
@@ -67,10 +69,18 @@ export function Dashboard({ data, onNavigate }: { data: AppData; onNavigate: (ta
       </section>
 
       <section className="card">
+        <div className="card-head">
+          <h2>Your calorie target</h2>
+          <button className="link" onClick={() => onNavigate('settings')}>Change goal →</button>
+        </div>
+        <TargetBreakdown data={data} />
+      </section>
+
+      <section className="card">
         <h2>Today's macros</h2>
-        <Meter label="Protein" value={eaten.protein} target={s.proteinTarget} unit="g" />
-        <Meter label="Carbs" value={eaten.carbs} target={s.carbsTarget} unit="g" />
-        <Meter label="Fat" value={eaten.fat} target={s.fatTarget} unit="g" />
+        <Meter label="Protein" value={eaten.protein} target={target.protein} unit="g" />
+        <Meter label="Carbs" value={eaten.carbs} target={target.carbs} unit="g" />
+        <Meter label="Fat" value={eaten.fat} target={target.fat} unit="g" />
       </section>
 
       <section className="card">
@@ -83,7 +93,7 @@ export function Dashboard({ data, onNavigate }: { data: AppData; onNavigate: (ta
           labels={days14.map((d) => formatDay(d, { day: 'numeric' }))}
           titles={days14.map((d) => formatDay(d))}
           values={kcal14}
-          target={s.calorieTarget}
+          target={target.kcal}
           unit="kcal"
         />
       </section>

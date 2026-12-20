@@ -19,6 +19,7 @@ export const defaultData = (): AppData => ({
     addExerciseCalories: false,
     weightUnit: 'kg',
     profile: { sex: 'female', age: 30, heightCm: 170, weightKg: 70, activityFactor: 1.375 },
+    plan: null,
   },
   foods: [
     { id: uid(), name: 'Greek yogurt & berries', serving: '1 bowl', kcal: 220, protein: 20, carbs: 24, fat: 4, tags: ['breakfast', 'high-protein'], favorite: true },

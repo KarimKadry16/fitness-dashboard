@@ -1,4 +1,4 @@
-import type { AppData, GoalType, Macros, Profile } from './types'
+import type { AppData, DietType, GoalType, Macros, Profile } from './types'
 
 export const uid = () =>
   Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
@@ -91,14 +91,20 @@ export function goalAdjust(goal: GoalType, pace: number): number {
 
 export const MIN_KCAL = 1200
 
-/** Suggested daily targets for a goal. Protein scales with body weight; fat ~28% of energy; carbs fill the rest. */
-export function suggestTargets(p: Profile, goal: Exclude<GoalType, 'custom'>, pace: number, maintenance = estimateMaintenance(p)): Macros {
-  const kcal = Math.max(MIN_KCAL, maintenance + goalAdjust(goal, pace))
-  const proteinPerKg = goal === 'maintain' ? 1.6 : 1.8
-  const protein = Math.round(p.weightKg * proteinPerKg)
-  const fat = Math.round((kcal * 0.28) / 9)
-  const carbs = Math.max(0, Math.round((kcal - protein * 4 - fat * 9) / 4))
-  return { kcal: Math.round(kcal / 10) * 10, protein, carbs, fat }
+/**
+ * Suggested daily targets. Protein scales with body weight; the diet type sets how the rest
+ * splits between carbs and fat (balanced: fat ~28% of energy, carbs fill the rest).
+ */
+export function suggestTargets(p: Profile, goal: Exclude<GoalType, 'custom'>, pace: number, maintenance = estimateMaintenance(p), diet: DietType = 'balanced'): Macros {
+  const kcal = Math.round(Math.max(MIN_KCAL, maintenance + goalAdjust(goal, pace)) / 10) * 10
+  const perKg = diet === 'high-protein' ? 2.2 : diet === 'low-carb' ? 2 : goal === 'maintain' ? 1.6 : 1.8
+  const protein = Math.round(p.weightKg * perKg)
+  if (diet === 'keto' || diet === 'low-carb') {
+    const carbs = diet === 'keto' ? 25 : Math.round((kcal * 0.2) / 4)
+    return { kcal, protein, carbs, fat: Math.max(0, Math.round((kcal - protein * 4 - carbs * 4) / 9)) }
+  }
+  const fat = Math.round((kcal * (diet === 'mediterranean' ? 0.35 : diet === 'high-protein' ? 0.25 : 0.28)) / 9)
+  return { kcal, protein, carbs: Math.max(0, Math.round((kcal - protein * 4 - fat * 9) / 4)), fat }
 }
 
 /** Simple trailing moving average over the last `window` points (smooths daily weight noise). */
@@ -169,6 +175,6 @@ export function adaptiveMaintenance(data: AppData, today = toISODate()): Mainten
 /** The targets in effect today: calculated when autoTargets is on, otherwise the saved numbers. */
 export function dailyTargets(data: AppData): Macros {
   const s = data.settings
-  if (s.autoTargets && s.goal !== 'custom') return suggestTargets(s.profile, s.goal, s.pace, adaptiveMaintenance(data).kcal)
+  if (s.autoTargets && s.goal !== 'custom') return suggestTargets(s.profile, s.goal, s.pace, adaptiveMaintenance(data).kcal, s.plan?.diet)
   return { kcal: s.calorieTarget, protein: s.proteinTarget, carbs: s.carbsTarget, fat: s.fatTarget }
 }

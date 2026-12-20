@@ -14,7 +14,7 @@ const GOALS: { id: GoalType; label: string; hint: string }[] = [
   { id: 'custom', label: 'Custom', hint: 'Set your own numbers' },
 ]
 
-export function SettingsPage({ data, update, replace }: { data: AppData; update: Update; replace: (d: AppData) => void }) {
+export function SettingsPage({ data, update, replace, onNavigate }: { data: AppData; update: Update; replace: (d: AppData) => void; onNavigate: (tab: string) => void }) {
   const s = data.settings
   const p = s.profile
   const fileRef = useRef<HTMLInputElement>(null)
@@ -76,7 +76,7 @@ export function SettingsPage({ data, update, replace }: { data: AppData; update:
           </label>
         )}
       </section>
-      {wizard && <CalorieWizard data={data} update={update} onClose={() => setWizard(false)} />}
+      {wizard && <CalorieWizard data={data} update={update} onClose={() => setWizard(false)} onPlan={() => onNavigate(s.plan ? 'plan' : 'plan-new')} />}
 
       <section className="card">
         <h2>Target calculator</h2>

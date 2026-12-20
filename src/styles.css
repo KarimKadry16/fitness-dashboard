@@ -211,3 +211,14 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px v
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .seg button { text-transform: none; }
 .list li.not-found { display: block; }
+.pick-chips { margin: 12px 0 0; }
+.avoid { margin-top: 16px; }
+.add-own { margin-top: 16px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.add-own .chips { margin: 0; }
+.add-own .manual { width: 100%; margin: 0; }
+.preview-meals { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; }
+.preview-meal { background: var(--surface-2); border-radius: 10px; padding: 10px 12px; }
+.plan-link { margin-top: 10px; }
+.plan-total { margin-bottom: 8px; }
+details summary { cursor: pointer; }
+@media (max-width: 420px) { .tabs.bottom button { padding: 6px 4px; font-size: 11px; } }

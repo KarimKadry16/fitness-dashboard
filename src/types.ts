@@ -52,6 +52,28 @@ export interface Profile {
   activityFactor: number // 1.2 … 1.9
 }
 
+export type DietType = 'balanced' | 'high-protein' | 'mediterranean' | 'low-carb' | 'keto'
+export type Allergen = 'gluten' | 'dairy' | 'egg' | 'peanut' | 'treenut' | 'soy' | 'fish' | 'shellfish' | 'sesame'
+export type PlanRole = 'protein' | 'carb' | 'fat'
+
+/** A food added by hand in the plan questions. Values per 100 g. */
+export interface CustomIngredient extends Macros {
+  name: string
+  role: PlanRole
+}
+
+/** Answers to the nutrition-plan questions. The plan itself is rebuilt from these and the current targets. */
+export interface PlanPrefs {
+  style: 'everything' | 'pescatarian' | 'vegetarian' | 'vegan'
+  diet: DietType
+  allergies: Allergen[]
+  avoid: string // free text, comma separated
+  picks: Record<PlanRole, string[]> // chosen built-in foods; empty means "any"
+  custom: CustomIngredient[]
+  mealsPerDay: 3 | 4 | 5
+  seed: number // changes when the plan is shuffled
+}
+
 export interface Settings {
   name: string
   goal: GoalType
@@ -65,6 +87,7 @@ export interface Settings {
   addExerciseCalories: boolean // "eat back" exercise calories
   weightUnit: 'kg' | 'lb'
   profile: Profile
+  plan: PlanPrefs | null
 }
 
 export interface AppData {

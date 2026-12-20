@@ -77,8 +77,9 @@ export function Dashboard({ data, update, onNavigate }: { data: AppData; update:
           <button className={s.autoTargets ? 'link' : 'btn primary small'} onClick={() => setWizard(true)}>{s.autoTargets ? 'Recalculate' : 'Calculate my calories'}</button>
         </div>
         <TargetBreakdown data={data} />
+        <button className="link plan-link" onClick={() => onNavigate(s.plan ? 'plan' : 'plan-new')}>{s.plan ? 'See my meal plan →' : 'Build a meal plan for this target →'}</button>
       </section>
-      {wizard && <CalorieWizard data={data} update={update} onClose={() => setWizard(false)} />}
+      {wizard && <CalorieWizard data={data} update={update} onClose={() => setWizard(false)} onPlan={() => onNavigate(s.plan ? 'plan' : 'plan-new')} />}
 
       <section className="card">
         <h2>Today's macros</h2>
